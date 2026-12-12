@@ -46,6 +46,11 @@ const banner=()=>{const e=S.status;if(e===undefined)return"";
   return '<div class="bn g">✅ Uchaguzi umefunguliwa. Unaweza kupiga kura sasa (hadi '+fmt(e.ends_at)+').</div>';};
 async function loadStatus(){const{data}=await sb.from("elections").select("id,title,status,starts_at,ends_at").order("created_at",{ascending:false}).limit(1).maybeSingle();S.status=data||null;if(S.page==="home")render();}
 const EB='style="width:auto;padding:4px 10px;margin:0 0 0 6px"';
+const resultsHtml=rows=>["Chairperson","Secretary","Treasurer"].filter(n=>rows.some(r=>r.position_name===n)).map(n=>{
+  const rs=rows.filter(r=>r.position_name===n).map(r=>({...r,v:Number(r.votes)})).sort((x,y)=>y.v-x.v);
+  const tot=rs.reduce((t,r)=>t+r.v,0),top=rs[0].v,w=rs.filter(r=>r.v===top);
+  const verdict=tot===0?'<div class="bn b">Hakuna kura zilizopigwa kwa nafasi hii.</div>':w.length===1?`<div class="bn g">🏆 Mshindi: ${esc(w[0].candidate_name)} (kura ${top})</div>`:`<div class="bn y">⚖️ Sare: ${w.map(x=>esc(x.candidate_name)).join(" na ")} (kura ${top} kila mmoja). Hakuna mshindi; uchaguzi wa marudio unahitajika.</div>`;
+  return `<div class="card"><h2>${POS[n]}</h2>${verdict}${rs.map(r=>`<p>${esc(r.candidate_name)} — <b>${r.v}</b>${tot?` (${Math.round(100*r.v/tot)}%)`:""}</p>`).join("")}<small>Jumla ya kura: ${tot}</small></div>`}).join("");
 function render(){
   const m=S.msg?`<p class="err">${esc(S.msg)}</p>`:"";
   const P={
@@ -63,9 +68,7 @@ function render(){
     m+`<button data-act="submit" ${S.busy?"disabled":""}>${S.busy?"...":"Wasilisha kura"}</button>`,
   receipt:()=>`<div class="card"><h2 class="ok">✔ Kura yako imepokelewa</h2><p>Hifadhi risiti hii; haitaonyeshwa tena:</p><div class="receipt">${esc(S.receipt)}</div>
     <button class="alt" data-act="go" data-p="home">Rudi mwanzo</button></div>`,
-  results:()=>`<div class="card"><h2>Matokeo Rasmi</h2>${S.rows===null?"...":S.rows.length===0?"<p>Matokeo yatatangazwa na msimamizi baada ya uchaguzi kufungwa.</p>":
-    S.rows.map(r=>`<p><b>${POS[r.position_name]||esc(r.position_name)}</b>: ${esc(r.candidate_name)} — ${r.votes}</p>`).join("")}
-    <button class="alt" data-act="go" data-p="home">←</button></div>`,
+  results:()=>`<div class="card"><h2>Matokeo Rasmi</h2>${S.resTitle?`<p>${esc(S.resTitle)}</p>`:""}${S.rows===null?"...":S.rows.length===0?"<p>Matokeo yatatangazwa na msimamizi baada ya uchaguzi kufungwa.</p>":""}</div>${S.rows&&S.rows.length?resultsHtml(S.rows):""}<button class="alt" data-act="go" data-p="home">←</button>`,
   verify:()=>`<div class="card"><h2>Thibitisha risiti</h2><p>Weka risiti uliyopewa baada ya kupiga kura. Mfumo utakuambia kama kura yako ipo kwenye hesabu. Hauonyeshi ulichagua nani.</p>
     <input id="rc" placeholder="XXXXXX-XXXXXX-XXXXXX-XXXXXX" autocapitalize="characters"><button data-act="verify">Thibitisha</button>
     ${S.vres==="ok"?'<p class="ok">✔ Risiti ni halali: kura yako ilipokelewa na ipo kwenye hesabu.</p>':S.vres==="no"?'<p class="err">Risiti haikupatikana. Hakikisha umeandika vizuri.</p>':S.vres==="err"?'<p class="err">Hitilafu ya seva. Jaribu tena.</p>':""}
@@ -133,8 +136,8 @@ document.addEventListener("click",async e=>{
   S.msg="";
   if(a==="go"){S.page=b.dataset.p;S.vres="";render();if(S.page==="home")loadStatus();}
   else if(a==="results"){S.page="results";S.rows=null;render();
-    const{data:el}=await sb.from("elections").select("id").eq("status","published").order("created_at",{ascending:false}).limit(1).maybeSingle();
-    if(!el)S.rows=[];else S.rows=(await sb.rpc("get_results",{p_election:el.id})).data??[];render();}
+    const{data:el}=await sb.from("elections").select("id,title").eq("status","published").order("created_at",{ascending:false}).limit(1).maybeSingle();
+    S.resTitle=el?.title||"";if(!el)S.rows=[];else S.rows=(await sb.rpc("get_results",{p_election:el.id})).data??[];render();}
   else if(a==="verify"){S.vres="";const{data,error}=await sb.functions.invoke("verify-receipt",{body:{receipt:val("rc")}});S.vres=error?"err":data?.valid?"ok":"no";render();}
   else if(a==="loadBallot"){
     S.code=val("code").toUpperCase();if(S.code.length<8){S.msg=ERR.invalid_code;return render();}
