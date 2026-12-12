@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="sw"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EVMS – Mfumo wa Kura</title>
+<style>
+:root{--navy:#0b2a5b;--blue:#1d5fd1;--bg:#f4f7fc;--err:#b3261e;--ok:#17663a}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:#142033}
+header{background:var(--navy);color:#fff;padding:14px 16px;font-weight:700}
+main{max-width:620px;margin:0 auto;padding:16px}
+.card{background:#fff;border-radius:10px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px #0002}
+h2{color:var(--navy);margin:.2em 0 .6em}
+button{background:var(--blue);color:#fff;border:0;border-radius:8px;padding:12px 16px;font-size:1rem;width:100%;cursor:pointer;margin:4px 0}
+button.alt{background:#fff;color:var(--blue);border:1px solid var(--blue)}button:disabled{opacity:.5}
+input,select{width:100%;padding:11px;font-size:1rem;border:1px solid #9bb0d0;border-radius:8px;margin:6px 0}
+label.opt{display:block;padding:10px;border:1px solid #cbd7ea;border-radius:8px;margin:6px 0;cursor:pointer}
+label.opt input{width:auto;margin-right:8px}.err{color:var(--err)}.ok{color:var(--ok)}
+.receipt{font:700 1.4rem monospace;text-align:center;padding:14px;background:#eaf1ff;border-radius:8px;word-break:break-all}
+small{color:#556}
+</style></head>
+<body><header>🗳️ EVMS – Mfumo wa Kura wa Kielektroniki</header><main id="app">...</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const sb = supabase.createClient("https://ofrnanqjktmvgvvtnsst.supabase.co","sb_publishable_d2dfgoW0GslJ-QznDvNxSg_9Lr4qfO7");
+const POS={Chairperson:"Mwenyekiti",Secretary:"Katibu",Treasurer:"Mweka Hazina"};
+const ST={draft:"Rasimu",frozen:"Orodha imefungwa",open:"Unaendelea",closed:"Umefungwa",published:"Umetangazwa"};
+const NEXT={draft:["frozen","Funga orodha ya wagombea"],frozen:["open","Fungua uchaguzi"],open:["closed","Funga uchaguzi"],closed:["published","Tangaza matokeo"]};
+const ERR={invalid_code:"Code si sahihi.",expired_code:"Code imekwisha muda.",already_voted:"Code hii imeshatumika au umeshapiga kura.",election_not_open:"Uchaguzi haujafunguliwa au umefungwa.",invalid_ballot:"Kura haijakamilika. Chagua mgombea kwa kila nafasi.",rate_limited:"Majaribio mengi. Subiri dakika moja.",server_error:"Hitilafu ya seva. Jaribu tena."};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id), val=id=>($(id)?.value||"").trim();
+let S={page:"home",msg:"",busy:false,code:"",picks:{},positions:[],election:null,receipt:"",rows:null,
+  members:[],elections:[],sel:"",apos:[],voters:[],logs:[],codes:[]};
+
+function render(){
+  const m=S.msg?`<p class="err">${esc(S.msg)}</p>`:"";
+  const P={
+  home:()=>`<div class="card"><h2>Karibu</h2><p>Piga kura yako kwa usalama ukitumia code uliyopewa na msimamizi.</p>
+    <button data-act="go" data-p="login">Piga kura</button>
+    <button class="alt" data-act="results">Matokeo Rasmi</button>
+    <button class="alt" data-act="go" data-p="adminLogin">Msimamizi (Admin)</button></div>`,
+  login:()=>`<div class="card"><h2>Weka code yako ya kupigia kura</h2>
+    <input id="code" autocomplete="off" autocapitalize="characters" value="${esc(S.code)}">
+    <button data-act="loadBallot">Endelea</button>${m}<button class="alt" data-act="go" data-p="home">←</button></div>`,
+  ballot:()=>`<div class="card"><h2>${esc(S.election.title)}</h2><p>Chagua mgombea mmoja kwa kila nafasi.</p></div>`+
+    S.positions.map(p=>`<div class="card"><h2>${POS[p.name]||esc(p.name)}</h2>`+
+      p.candidates.map(c=>`<label class="opt"><input type="radio" name="${p.id}" data-act="pick" data-p="${p.id}" data-c="${c.id}" ${S.picks[p.id]===c.id?"checked":""}><b>${esc(c.name)}</b>${c.bio?`<div>${esc(c.bio)}</div>`:""}</label>`).join("")+`</div>`).join("")+
+    m+`<button data-act="submit" ${S.busy?"disabled":""}>${S.busy?"...":"Wasilisha kura"}</button>`,
+  receipt:()=>`<div class="card"><h2 class="ok">✔ Kura yako imepokelewa</h2><p>Hifadhi risiti hii; haitaonyeshwa tena:</p><div class="receipt">${esc(S.receipt)}</div>
+    <button class="alt" data-act="go" data-p="home">Rudi mwanzo</button></div>`,
+  results:()=>`<div class="card"><h2>Matokeo Rasmi</h2>${S.rows===null?"...":S.rows.length===0?"<p>Matokeo yatatangazwa na msimamizi baada ya uchaguzi kufungwa.</p>":
+    S.rows.map(r=>`<p><b>${POS[r.position_name]||esc(r.position_name)}</b>: ${esc(r.candidate_name)} — ${r.votes}</p>`).join("")}
+    <button class="alt" data-act="go" data-p="home">←</button></div>`,
+  adminLogin:()=>`<div class="card"><h2>Kuingia kwa Msimamizi</h2>
+    <input id="em" type="email" placeholder="Barua pepe"><input id="pw" type="password" placeholder="Nenosiri">
+    <button data-act="adminLogin">Ingia</button>${m}<button class="alt" data-act="go" data-p="home">←</button></div>`,
+  admin:()=>adminView(m)};
+  $("app").innerHTML=P[S.page]();
+}
+
+function adminView(m){
+  const cur=S.elections.find(e=>e.id===S.sel), nv=S.voters.length, voted=S.voters.filter(v=>v.has_voted).length;
+  return `<div class="card"><h2>Dashibodi ya Msimamizi</h2>${m}<button class="alt" data-act="logout">Toka</button></div>
+  <div class="card"><h2>Badilisha nenosiri</h2><input id="np" type="password" placeholder="Nenosiri jipya (angalau herufi 10)">
+    <button data-act="chpw">Hifadhi nenosiri jipya</button></div>
+  <div class="card"><h2>Wanachama (${S.members.length})</h2>
+    <input id="m_name" placeholder="Jina kamili"><input id="m_phone" placeholder="Simu"><input id="m_region" placeholder="Mkoa">
+    <button data-act="addMember">Ongeza mwanachama</button>
+    ${S.members.map(x=>`<p>${esc(x.full_name)} · ${esc(x.region)} · ${esc(x.phone)}</p>`).join("")}</div>
+  <div class="card"><h2>Uchaguzi</h2><input id="e_title" placeholder="Jina la uchaguzi">
+    Kuanza <input id="e_start" type="datetime-local"> Kuisha <input id="e_end" type="datetime-local">
+    <button data-act="createElection">Unda uchaguzi</button>
+    ${S.elections.length?`<select id="sel">${S.elections.map(e=>`<option value="${e.id}" ${e.id===S.sel?"selected":""}>${esc(e.title)} — ${ST[e.status]}</option>`).join("")}</select>`:""}</div>
+  ${cur?`<div class="card"><h2>${esc(cur.title)}</h2><p>Hali: <b>${ST[cur.status]}</b></p>
+    ${NEXT[cur.status]?`<button data-act="setStatus">${NEXT[cur.status][1]}</button>`:""}</div>
+  ${cur.status==="draft"?`<div class="card"><h2>Ongeza mgombea</h2>
+    <select id="c_pos"><option value="">Chagua nafasi</option>${S.apos.map(p=>`<option value="${p.id}">${POS[p.name]}</option>`).join("")}</select>
+    <input id="c_name" placeholder="Jina la mgombea"><input id="c_bio" placeholder="Maelezo mafupi">
+    <button data-act="addCand">Ongeza</button></div>`:""}
+  <div class="card"><h2>Wagombea</h2>${S.apos.map(p=>`<div><b>${POS[p.name]}</b>${p.candidates.map(c=>`<p>• ${esc(c.name)}</p>`).join("")}</div>`).join("")}</div>
+  <div class="card"><h2>Wapiga kura na Takwimu</h2><p>Walioandikishwa: ${nv} · Waliopiga kura: ${voted}${nv?` (${Math.round(100*voted/nv)}%)`:""}</p>
+    ${["draft","frozen"].includes(cur.status)?`<button class="alt" data-act="enroll">Andikisha wanachama wote hai</button>`:""}
+    ${["frozen","open"].includes(cur.status)?`<button data-act="issue">Toa codes za kupigia kura</button>`:""}
+    ${S.codes.length?`<p class="err">Codes zinaonyeshwa mara moja tu. Zihifadhi sasa.</p>${S.codes.map(c=>`<p>${esc(c.name)}: <b>${esc(c.code)}</b></p>`).join("")}<button class="alt" data-act="copy">Nakili zote</button>`:""}</div>`:""}
+  <div class="card"><h2>Kumbukumbu (Audit)</h2>${S.logs.map(l=>`<p><small>${new Date(l.created_at).toLocaleString("sw-TZ")} · ${esc(l.action)}</small></p>`).join("")}</div>`;
+}
+
+async function loadAdmin(){
+  S.members=(await sb.from("members").select("*").order("full_name")).data??[];
+  S.elections=(await sb.from("elections").select("*").order("created_at",{ascending:false})).data??[];
+  S.logs=(await sb.from("audit_logs").select("*").order("id",{ascending:false}).limit(30)).data??[];
+  if(!S.sel&&S.elections[0])S.sel=S.elections[0].id;
+  if(S.sel){
+    S.apos=(await sb.from("positions").select("id,name,candidates(id,name,bio)").eq("election_id",S.sel)).data??[];
+    S.voters=(await sb.from("election_voters").select("member_id,has_voted").eq("election_id",S.sel)).data??[];
+  } else {S.apos=[];S.voters=[];}
+  render();
+}
+const log=(a,d)=>sb.rpc("log_admin",{p_action:a,p_detail:d});
+async function adm(fn){S.msg="";const r=await fn();if(r?.error)S.msg=r.error.message;await loadAdmin();}
+
+document.addEventListener("change",e=>{if(e.target.id==="sel"){S.sel=e.target.value;S.codes=[];loadAdmin();}});
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-act]");if(!b)return;const a=b.dataset.act;
+  if(a==="pick"){S.picks[b.dataset.p]=b.dataset.c;return;}
+  S.msg="";
+  if(a==="go"){S.page=b.dataset.p;render();}
+  else if(a==="results"){S.page="results";S.rows=null;render();
+    const{data:el}=await sb.from("elections").select("id").eq("status","published").order("created_at",{ascending:false}).limit(1).maybeSingle();
+    if(!el)S.rows=[];else S.rows=(await sb.rpc("get_results",{p_election:el.id})).data??[];render();}
+  else if(a==="loadBallot"){
+    S.code=val("code").toUpperCase();if(S.code.length<8){S.msg=ERR.invalid_code;return render();}
+    const{data:el}=await sb.from("elections").select("id,title").eq("status","open").limit(1).maybeSingle();
+    if(!el){S.msg="Hakuna uchaguzi unaoendelea kwa sasa.";return render();}
+    S.election=el;S.picks={};
+    S.positions=(await sb.from("positions").select("id,name,candidates(id,name,bio)").eq("election_id",el.id)).data??[];
+    S.page="ballot";render();}
+  else if(a==="submit"){
+    if(S.positions.some(p=>!S.picks[p.id])){S.msg="Chagua mgombea kwa kila nafasi.";return render();}
+    if(!confirm("Je, una uhakika? Kura haiwezi kubadilishwa baada ya kuwasilishwa."))return;
+    S.busy=true;render();
+    const selections=S.positions.map(p=>({position_id:p.id,candidate_id:S.picks[p.id]}));
+    const{data,error}=await sb.functions.invoke("cast-vote",{body:{code:S.code,selections}});
+    S.busy=false;let key=data?.error;
+    if(error&&!key){try{key=(await error.context.json()).error}catch{key="server_error"}}
+    if(key){S.msg=ERR[key]||ERR.server_error;return render();}
+    S.receipt=data.receipt;S.code="";S.picks={};S.page="receipt";render();}
+  else if(a==="adminLogin"){
+    const{error}=await sb.auth.signInWithPassword({email:val("em"),password:$("pw").value});
+    if(error){S.msg=(error.status===400||error.status===401||/invalid login/i.test(error.message))?"Barua pepe au nenosiri si sahihi.":"Imeshindwa kuwasiliana na seva ("+error.message+"). Fungua ukurasa huu kwenye Chrome halisi au uuweke mtandaoni.";return render();}
+    const{data}=await sb.rpc("is_admin");
+    if(data!==true){await sb.auth.signOut();S.msg="Huna ruhusa ya msimamizi.";return render();}
+    S.page="admin";S.sel="";await loadAdmin();}
+  else if(a==="chpw"){const p=$("np").value;if(p.length<10){S.msg="Nenosiri liwe na angalau herufi 10.";return render();}
+    const{error}=await sb.auth.updateUser({password:p});S.msg=error?error.message:"Nenosiri limebadilishwa.";render();}
+  else if(a==="logout"){await sb.auth.signOut();S.page="home";S.codes=[];render();}
+  else if(a==="addMember"){const n=val("m_name");if(!n)return;
+    adm(async()=>{const r=await sb.from("members").insert({full_name:n,phone:val("m_phone"),region:val("m_region")});if(!r.error)await log("add_member",{name:n});return r;});}
+  else if(a==="createElection"){const t=val("e_title"),s=val("e_start"),en=val("e_end");if(!t||!s||!en){S.msg="Jaza jina, kuanza na kuisha.";return render();}
+    adm(async()=>{const r=await sb.rpc("admin_create_election",{p_title:t,p_starts:new Date(s).toISOString(),p_ends:new Date(en).toISOString()});if(!r.error)S.sel=r.data;return r;});}
+  else if(a==="setStatus"){const cur=S.elections.find(x=>x.id===S.sel);if(!confirm(NEXT[cur.status][1]+"?"))return;
+    adm(()=>sb.rpc("admin_set_status",{p_election:cur.id,p_status:NEXT[cur.status][0]}));}
+  else if(a==="addCand"){const p=val("c_pos"),n=val("c_name");if(!p||!n)return;
+    adm(async()=>{const r=await sb.from("candidates").insert({position_id:p,name:n,bio:val("c_bio")});if(!r.error)await log("add_candidate",{name:n});return r;});}
+  else if(a==="enroll"){const have=new Set(S.voters.map(v=>v.member_id));
+    const rows=S.members.filter(x=>x.active&&!have.has(x.id)).map(x=>({election_id:S.sel,member_id:x.id}));if(!rows.length)return;
+    adm(async()=>{const r=await sb.from("election_voters").insert(rows);if(!r.error)await log("enroll_voters",{election:S.sel,count:rows.length});return r;});}
+  else if(a==="issue"){
+    const{data,error}=await sb.functions.invoke("issue-codes",{body:{election_id:S.sel}});
+    if(error||data?.error){S.msg=data?.error||"Imeshindwa kutoa codes (angalia siri tatu zimewekwa).";return render();}
+    S.codes=data.codes;await loadAdmin();}
+  else if(a==="copy"){navigator.clipboard.writeText(S.codes.map(c=>`${c.name}: ${c.code}`).join("\n"));}
+});
+render();
+</script></body></html>
