@@ -15,6 +15,8 @@ label.opt{display:block;padding:10px;border:1px solid #cbd7ea;border-radius:8px;
 label.opt input{width:auto;margin-right:8px}.err{color:var(--err)}.ok{color:var(--ok)}
 .receipt{font:700 1.4rem monospace;text-align:center;padding:14px;background:#eaf1ff;border-radius:8px;word-break:break-all}
 small{color:#556}
+.pwbox{position:relative}.pwbox input{padding-right:56px}
+.eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:auto;background:none;color:#445;font-size:1.3rem;padding:4px 10px;margin:0}
 </style></head>
 <body><header>🗳️ EVMS – Mfumo wa Kura wa Kielektroniki</header><main id="app">...</main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -26,9 +28,12 @@ const NEXT={draft:["frozen","Funga orodha ya wagombea"],frozen:["open","Fungua u
 const ERR={invalid_code:"Code si sahihi.",expired_code:"Code imekwisha muda.",already_voted:"Code hii imeshatumika au umeshapiga kura.",election_not_open:"Uchaguzi haujafunguliwa au umefungwa.",invalid_ballot:"Kura haijakamilika. Chagua mgombea kwa kila nafasi.",rate_limited:"Majaribio mengi. Subiri dakika moja.",server_error:"Hitilafu ya seva. Jaribu tena."};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $=id=>document.getElementById(id), val=id=>($(id)?.value||"").trim();
-let S={page:"home",msg:"",busy:false,code:"",picks:{},positions:[],election:null,receipt:"",rows:null,
+let S={edit:"",page:"home",msg:"",busy:false,code:"",picks:{},positions:[],election:null,receipt:"",rows:null,
   members:[],elections:[],sel:"",apos:[],voters:[],logs:[],codes:[]};
 
+const loc=iso=>{if(!iso)return"";const d=new Date(iso);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)};
+const fmt=iso=>iso?new Date(iso).toLocaleString("sw-TZ"):"-";
+const EB='style="width:auto;padding:4px 10px;margin:0 0 0 6px"';
 function render(){
   const m=S.msg?`<p class="err">${esc(S.msg)}</p>`:"";
   const P={
@@ -49,7 +54,7 @@ function render(){
     S.rows.map(r=>`<p><b>${POS[r.position_name]||esc(r.position_name)}</b>: ${esc(r.candidate_name)} — ${r.votes}</p>`).join("")}
     <button class="alt" data-act="go" data-p="home">←</button></div>`,
   adminLogin:()=>`<div class="card"><h2>Kuingia kwa Msimamizi</h2>
-    <input id="em" type="email" placeholder="Barua pepe"><input id="pw" type="password" placeholder="Nenosiri">
+    <input id="em" type="email" placeholder="Barua pepe"><div class="pwbox"><input id="pw" type="password" placeholder="Nenosiri" autocomplete="current-password"><button type="button" class="eye" data-act="togglePw" data-t="pw" aria-label="Onyesha/ficha nenosiri">👁️</button></div>
     <button data-act="adminLogin">Ingia</button>${m}<button class="alt" data-act="go" data-p="home">←</button></div>`,
   admin:()=>adminView(m)};
   $("app").innerHTML=P[S.page]();
@@ -58,23 +63,24 @@ function render(){
 function adminView(m){
   const cur=S.elections.find(e=>e.id===S.sel), nv=S.voters.length, voted=S.voters.filter(v=>v.has_voted).length;
   return `<div class="card"><h2>Dashibodi ya Msimamizi</h2>${m}<button class="alt" data-act="logout">Toka</button></div>
-  <div class="card"><h2>Badilisha nenosiri</h2><input id="np" type="password" placeholder="Nenosiri jipya (angalau herufi 10)">
+  <div class="card"><h2>Badilisha nenosiri</h2><div class="pwbox"><input id="np" type="password" placeholder="Nenosiri jipya (angalau herufi 10)" autocomplete="new-password"><button type="button" class="eye" data-act="togglePw" data-t="np" aria-label="Onyesha/ficha nenosiri">👁️</button></div>
     <button data-act="chpw">Hifadhi nenosiri jipya</button></div>
   <div class="card"><h2>Wanachama (${S.members.length})</h2>
     <input id="m_name" placeholder="Jina kamili"><input id="m_phone" placeholder="Simu"><input id="m_region" placeholder="Mkoa">
     <button data-act="addMember">Ongeza mwanachama</button>
-    ${S.members.map(x=>`<p>${esc(x.full_name)} · ${esc(x.region)} · ${esc(x.phone)}</p>`).join("")}</div>
+    ${S.members.map(x=>S.edit==="m:"+x.id?`<div class="card" style="background:#f4f7fc"><input id="em_name" value="${esc(x.full_name)}"><input id="em_phone" value="${esc(x.phone)}"><input id="em_region" value="${esc(x.region)}"><label><input type="checkbox" id="em_active" ${x.active?"checked":""} style="width:auto"> Mwanachama hai</label><button data-act="saveMember" data-id="${x.id}">Hifadhi</button><button class="alt" data-act="cancel">Ghairi</button></div>`:`<p>${esc(x.full_name)} · ${esc(x.region)} · ${esc(x.phone)}${x.active?"":" (si hai)"} <button class="alt" data-act="edit" data-k="m:${x.id}" ${EB}>Hariri</button></p>`).join("")}</div>
   <div class="card"><h2>Uchaguzi</h2><input id="e_title" placeholder="Jina la uchaguzi">
     Kuanza <input id="e_start" type="datetime-local"> Kuisha <input id="e_end" type="datetime-local">
     <button data-act="createElection">Unda uchaguzi</button>
     ${S.elections.length?`<select id="sel">${S.elections.map(e=>`<option value="${e.id}" ${e.id===S.sel?"selected":""}>${esc(e.title)} — ${ST[e.status]}</option>`).join("")}</select>`:""}</div>
-  ${cur?`<div class="card"><h2>${esc(cur.title)}</h2><p>Hali: <b>${ST[cur.status]}</b></p>
+  ${cur?`<div class="card"><h2>${esc(cur.title)}</h2><p>Hali: <b>${ST[cur.status]}</b></p><p><small>${fmt(cur.starts_at)} → ${fmt(cur.ends_at)}</small></p>
+    ${["draft","frozen"].includes(cur.status)?(S.edit==="e:"+cur.id?`<input id="ee_title" value="${esc(cur.title)}">Kuanza <input id="ee_start" type="datetime-local" value="${loc(cur.starts_at)}"> Kuisha <input id="ee_end" type="datetime-local" value="${loc(cur.ends_at)}"><button data-act="saveElection">Hifadhi</button><button class="alt" data-act="cancel">Ghairi</button>`:`<button class="alt" data-act="edit" data-k="e:${cur.id}">Hariri jina na muda</button>`):""}
     ${NEXT[cur.status]?`<button data-act="setStatus">${NEXT[cur.status][1]}</button>`:""}</div>
   ${cur.status==="draft"?`<div class="card"><h2>Ongeza mgombea</h2>
     <select id="c_pos"><option value="">Chagua nafasi</option>${S.apos.map(p=>`<option value="${p.id}">${POS[p.name]}</option>`).join("")}</select>
     <input id="c_name" placeholder="Jina la mgombea"><input id="c_bio" placeholder="Maelezo mafupi">
     <button data-act="addCand">Ongeza</button></div>`:""}
-  <div class="card"><h2>Wagombea</h2>${S.apos.map(p=>`<div><b>${POS[p.name]}</b>${p.candidates.map(c=>`<p>• ${esc(c.name)}</p>`).join("")}</div>`).join("")}</div>
+  <div class="card"><h2>Wagombea</h2>${S.apos.map(p=>`<div><b>${POS[p.name]}</b>${p.candidates.map(c=>S.edit==="c:"+c.id?`<input id="ec_name" value="${esc(c.name)}"><input id="ec_bio" value="${esc(c.bio)}"><button data-act="saveCand" data-id="${c.id}">Hifadhi</button><button class="alt" data-act="cancel">Ghairi</button>`:`<p>• ${esc(c.name)}${c.bio?` — <small>${esc(c.bio)}</small>`:""}${cur.status==="draft"?` <button class="alt" data-act="edit" data-k="c:${c.id}" ${EB}>Hariri</button>`:""}</p>`).join("")}</div>`).join("")}</div>
   <div class="card"><h2>Wapiga kura na Takwimu</h2><p>Walioandikishwa: ${nv} · Waliopiga kura: ${voted}${nv?` (${Math.round(100*voted/nv)}%)`:""}</p>
     ${["draft","frozen"].includes(cur.status)?`<button class="alt" data-act="enroll">Andikisha wanachama wote hai</button>`:""}
     ${["frozen","open"].includes(cur.status)?`<button data-act="issue">Toa codes za kupigia kura</button>`:""}
@@ -100,6 +106,7 @@ document.addEventListener("change",e=>{if(e.target.id==="sel"){S.sel=e.target.va
 document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-act]");if(!b)return;const a=b.dataset.act;
   if(a==="pick"){S.picks[b.dataset.p]=b.dataset.c;return;}
+  if(a==="togglePw"){const i=$(b.dataset.t);i.type=i.type==="password"?"text":"password";b.textContent=i.type==="password"?"👁️":"🙈";return;}
   S.msg="";
   if(a==="go"){S.page=b.dataset.p;render();}
   else if(a==="results"){S.page="results";S.rows=null;render();
@@ -130,6 +137,14 @@ document.addEventListener("click",async e=>{
     S.page="admin";S.sel="";await loadAdmin();}
   else if(a==="chpw"){const p=$("np").value;if(p.length<10){S.msg="Nenosiri liwe na angalau herufi 10.";return render();}
     const{error}=await sb.auth.updateUser({password:p});S.msg=error?error.message:"Nenosiri limebadilishwa.";render();}
+  else if(a==="edit"){S.edit=b.dataset.k;render();}
+  else if(a==="cancel"){S.edit="";render();}
+  else if(a==="saveMember"){const n=val("em_name");if(!n){S.msg="Jina haliwezi kuwa tupu.";return render();}
+    adm(async()=>{const r=await sb.from("members").update({full_name:n,phone:val("em_phone"),region:val("em_region"),active:$("em_active").checked}).eq("id",b.dataset.id);if(!r.error){S.edit="";await log("edit_member",{id:b.dataset.id});}return r;});}
+  else if(a==="saveElection"){const t=val("ee_title"),st=val("ee_start"),en=val("ee_end");if(!t||!st||!en){S.msg="Jaza jina, kuanza na kuisha.";return render();}
+    adm(async()=>{const r=await sb.from("elections").update({title:t,starts_at:new Date(st).toISOString(),ends_at:new Date(en).toISOString()}).eq("id",S.sel);if(!r.error){S.edit="";await log("edit_election",{id:S.sel});}return r;});}
+  else if(a==="saveCand"){const n=val("ec_name");if(!n){S.msg="Jina la mgombea haliwezi kuwa tupu.";return render();}
+    adm(async()=>{const r=await sb.from("candidates").update({name:n,bio:val("ec_bio")}).eq("id",b.dataset.id);if(!r.error){S.edit="";await log("edit_candidate",{id:b.dataset.id});}return r;});}
   else if(a==="logout"){await sb.auth.signOut();S.page="home";S.codes=[];render();}
   else if(a==="addMember"){const n=val("m_name");if(!n)return;
     adm(async()=>{const r=await sb.from("members").insert({full_name:n,phone:val("m_phone"),region:val("m_region")});if(!r.error)await log("add_member",{name:n});return r;});}
