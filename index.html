@@ -31,7 +31,7 @@ const NEXT={draft:["frozen","Funga orodha ya wagombea"],frozen:["open","Fungua u
 const ERR={invalid_code:"Code si sahihi.",expired_code:"Code imekwisha muda.",already_voted:"Code hii imeshatumika au umeshapiga kura.",election_not_open:"Uchaguzi haujafunguliwa au umefungwa.",invalid_ballot:"Kura haijakamilika. Chagua mgombea kwa kila nafasi.",rate_limited:"Majaribio mengi. Subiri dakika moja.",server_error:"Hitilafu ya seva. Jaribu tena."};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $=id=>document.getElementById(id), val=id=>($(id)?.value||"").trim();
-let S={show:{},modal:null,photos:{},status:undefined,issued:{},vres:"",edit:"",page:"home",msg:"",busy:false,code:"",picks:{},positions:[],election:null,receipt:"",rows:null,
+let S={cstat:[],show:{},modal:null,photos:{},status:undefined,issued:{},vres:"",edit:"",page:"home",msg:"",busy:false,code:"",picks:{},positions:[],election:null,receipt:"",rows:null,
   members:[],elections:[],sel:"",apos:[],voters:[],logs:[],codes:[]};
 
 const loc=iso=>{if(!iso)return"";const d=new Date(iso);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)};
@@ -118,7 +118,13 @@ function adminView(m){
   <div class="card"><h2>Wapiga kura na Takwimu</h2><p>Walioandikishwa: ${nv} · Waliopiga kura: ${voted}${nv?` (${Math.round(100*voted/nv)}%)`:""}</p>
     ${["draft","frozen"].includes(cur.status)?`<button class="alt" data-act="enroll">Andikisha wanachama wote hai</button>`:""}
     ${["frozen","open"].includes(cur.status)?`<button data-act="issue">Toa codes za kupigia kura</button>`:""}
-    ${S.codes.length?`<p class="err">Codes zinaonyeshwa mara moja tu. Zihifadhi sasa.</p>${S.codes.map((c,i)=>{const l=waLink(c);return `<p>${esc(c.name)}: <b>${esc(c.code)}</b><br>${l?`<a data-act="wa" data-i="${i}" href="${l}" target="_blank" rel="noopener" style="display:block;text-align:center;padding:10px;border-radius:8px;text-decoration:none;color:#fff;background:${c.sent?"#7a8a99":"#128c7e"}">${c.sent?"✔ Imefunguliwa - tuma tena":"Tuma kwa WhatsApp"}</a>`:`<span class="err">Hana namba ya simu sahihi - ongeza kwenye Wanachama</span>`}</p>`}).join("")}<button class="alt" data-act="copy">Nakili zote</button>`:""}</div>`:""}
+    ${S.codes.length?`<p class="err" id="codesbox">Codes zinaonyeshwa mara moja tu. Zihifadhi sasa.</p>${S.codes.map((c,i)=>{const l=waLink(c);const used=S.cstat.find(x=>x.member_id===c.member_id)?.consumed;return `<p style="${used?"text-decoration:line-through;color:#999":""}">${esc(c.name)}: <b>${esc(c.code)}</b>${used?" ✔ imetumika":""}<br>${l?`<a data-act="wa" data-i="${i}" href="${l}" target="_blank" rel="noopener" style="display:block;text-align:center;padding:10px;border-radius:8px;text-decoration:none;color:#fff;background:${c.sent?"#7a8a99":"#128c7e"}">${c.sent?"✔ Imefunguliwa - tuma tena":"Tuma kwa WhatsApp"}</a>`:`<span class="err">Hana namba ya simu sahihi - ongeza kwenye Wanachama</span>`}</p>`}).join("")}<button class="alt" data-act="copy">Nakili zote</button>`:""}</div>
+  ${S.cstat.some(x=>x.has_code)?`<div class="card">${hd("cs","Hali ya codes ("+S.cstat.filter(x=>x.consumed).length+" zimetumika / "+S.cstat.filter(x=>x.has_code).length+" zimetolewa)")}
+    <button class="alt" data-act="refresh">Onyesha upya</button>
+    ${S.voters.map(v=>{const m=S.members.find(x=>x.id===v.member_id);if(!m)return"";const st=S.cstat.find(x=>x.member_id===v.member_id)||{};
+      return st.consumed?`<p style="color:#888">${av(m.photo_url,32,m.full_name)}<s>${esc(m.full_name)}</s> <b class="ok">✔ Code imetumika</b></p>`
+      :st.has_code?`<p>${av(m.photo_url,32,m.full_name)}${esc(m.full_name)} <small>⏳ haijatumika</small> <button class="alt" data-act="reissue" data-m="${m.id}" ${EB}>Toa code mpya</button></p>`
+      :`<p>${av(m.photo_url,32,m.full_name)}${esc(m.full_name)} <small class="err">hana code</small></p>`}).join("")}</div></div>`:""}`:""}
   <div class="card">${hd("logs","Kumbukumbu (Audit)")}${S.logs.map(l=>`<p><small>${new Date(l.created_at).toLocaleString("sw-TZ")} · ${esc(l.action)}</small></p>`).join("")}</div></div>`;
 }
 
@@ -130,7 +136,8 @@ async function loadAdmin(){
   if(S.sel){
     S.apos=(await sb.from("positions").select("id,name,candidates(id,name,bio,member_id)").eq("election_id",S.sel).order("sort_order")).data??[];
     S.voters=(await sb.from("election_voters").select("member_id,has_voted").eq("election_id",S.sel)).data??[];
-  } else {S.apos=[];S.voters=[];}
+    S.cstat=(await sb.rpc("admin_code_status",{p_election:S.sel})).data??[];
+  } else {S.apos=[];S.voters=[];S.cstat=[];}
   render();
 }
 const log=(a,d)=>sb.rpc("log_admin",{p_action:a,p_detail:d});
@@ -213,6 +220,12 @@ document.addEventListener("click",async e=>{
     const{data,error}=await sb.functions.invoke("issue-codes",{body:{election_id:S.sel}});
     if(error||data?.error){S.msg=data?.error||"Imeshindwa kutoa codes (angalia siri tatu zimewekwa).";return render();}
     S.codes=data.codes;S.issued=data.election||{};await loadAdmin();}
+  else if(a==="refresh"){await loadAdmin();}
+  else if(a==="reissue"){if(!confirm("Toa code mpya kwa mwanachama huyu? Code ya zamani itaacha kufanya kazi."))return;
+    const{data,error}=await sb.functions.invoke("issue-codes",{body:{election_id:S.sel,member_id:b.dataset.m}});
+    if(error||data?.error){S.msg=data?.error||"Imeshindwa kutoa code mpya.";alert(S.msg);return render();}
+    S.issued=data.election||S.issued;S.codes=[...data.codes,...S.codes.filter(c=>!data.codes.some(n=>n.member_id===c.member_id))];
+    await loadAdmin();setTimeout(()=>$("codesbox")?.scrollIntoView({behavior:"smooth"}),150);}
   else if(a==="copy"){navigator.clipboard.writeText(S.codes.map(c=>`${c.name}: ${c.code}`).join("\n"));}
 });
 render();loadStatus();
