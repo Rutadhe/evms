@@ -37,7 +37,9 @@ let S={cstat:[],show:{},modal:null,photos:{},status:undefined,issued:{},vres:"",
 const loc=iso=>{if(!iso)return"";const d=new Date(iso);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)};
 const fmt=iso=>iso?new Date(iso).toLocaleString("sw-TZ"):"-";
 const waNum=p=>{let d=String(p||"").replace(/\D/g,"");if(!d)return"";if(d.startsWith("00"))d=d.slice(2);else if(d.startsWith("0"))d="255"+d.slice(1);else if(d.length===9)d="255"+d;return d};
-const waLink=c=>{const n=waNum(c.phone);if(!n)return"";const B=String.fromCharCode(96).repeat(3);const t="Habari "+c.name+", hii ni code yako ya kupigia kura kwenye \""+S.issued.title+"\".\n\nCode yako:\n\n"+B+c.code+B+"\n\nShikilia code hapo juu kisha chagua Copy. Fungua "+location.href.split("#")[0]+" , bofya \"Piga kura\" na uibandike (Paste). Kura inapokelewa hadi "+fmt(S.issued.ends_at)+".\nUsimpe mtu mwingine code hii.";return "https://wa.me/"+n+"?text="+encodeURIComponent(t)};
+const waLink=(c,step)=>{const n=waNum(c.phone);if(!n)return"";const url=location.href.split("#")[0];
+  const t=step===2?c.code:"Habari "+c.name+",\n\nHii ni code yako ya kupigia kura kwenye \""+S.issued.title+"\".\nKura inapokelewa hadi "+fmt(S.issued.ends_at)+".\n\nFungua link hii 👉 "+url+"\nkisha bofya \"Piga kura\".\n\nUsimpe mtu mwingine code hii.\n\nShikilia ujumbe wa code ulio hapo chini 👇 chagua Copy, kisha ibandike (Paste) kwenye link hapo juu.";
+  return "https://wa.me/"+n+"?text="+encodeURIComponent(t)};
 const canVote=()=>{const e=S.status;return !!e&&e.status==="open"&&new Date()>=new Date(e.starts_at)&&new Date()<=new Date(e.ends_at)};
 const banner=()=>{const e=S.status;if(e===undefined)return"";
   if(!e||e.status==="frozen")return '<div class="bn b">Uchaguzi bado haujafunguliwa. Subiri tangazo.</div>';
@@ -118,7 +120,7 @@ function adminView(m){
   <div class="card"><h2>Wapiga kura na Takwimu</h2><p>Walioandikishwa: ${nv} · Waliopiga kura: ${voted}${nv?` (${Math.round(100*voted/nv)}%)`:""}</p>
     ${["draft","frozen"].includes(cur.status)?`<button class="alt" data-act="enroll">Andikisha wanachama wote hai</button>`:""}
     ${["frozen","open"].includes(cur.status)?`<button data-act="issue">Toa codes za kupigia kura</button>`:""}
-    ${S.codes.length?`<p class="err" id="codesbox">Codes zinaonyeshwa mara moja tu. Zihifadhi sasa.</p>${S.codes.map((c,i)=>{const l=waLink(c);const used=S.cstat.find(x=>x.member_id===c.member_id)?.consumed;return `<p style="${used?"text-decoration:line-through;color:#999":""}">${esc(c.name)}: <b>${esc(c.code)}</b>${used?" ✔ imetumika":""}<br>${l?`<a data-act="wa" data-i="${i}" href="${l}" target="_blank" rel="noopener" style="display:block;text-align:center;padding:10px;border-radius:8px;text-decoration:none;color:#fff;background:${c.sent?"#7a8a99":"#128c7e"}">${c.sent?"✔ Imefunguliwa - tuma tena":"Tuma kwa WhatsApp"}</a>`:`<span class="err">Hana namba ya simu sahihi - ongeza kwenye Wanachama</span>`}</p>`}).join("")}<button class="alt" data-act="copy">Nakili zote</button>`:""}</div>
+    ${S.codes.length?`<p class="err" id="codesbox">Codes zinaonyeshwa mara moja tu. Zihifadhi sasa.</p>${S.codes.map((c,i)=>{const l=waLink(c,1);const used=S.cstat.find(x=>x.member_id===c.member_id)?.consumed;return `<p style="${used?"text-decoration:line-through;color:#999":""}">${esc(c.name)}: <b>${esc(c.code)}</b>${used?" ✔ imetumika":""}<br>${l?`<span style="display:flex;gap:6px"><a data-act="wa" data-i="${i}" data-s="1" href="${l}" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:10px 4px;border-radius:8px;text-decoration:none;color:#fff;background:${c.s1?"#7a8a99":"#128c7e"}">${c.s1?"✔ ":""}① Tuma maelezo</a><a data-act="wa" data-i="${i}" data-s="2" href="${waLink(c,2)}" target="_blank" rel="noopener" style="flex:1;text-align:center;padding:10px 4px;border-radius:8px;text-decoration:none;color:#fff;background:${c.s2?"#7a8a99":"#0b2a5b"}">${c.s2?"✔ ":""}② Tuma code</a></span>`:`<span class="err">Hana namba ya simu sahihi - ongeza kwenye Wanachama</span>`}</p>`}).join("")}<button class="alt" data-act="copy">Nakili zote</button>`:""}</div>
   ${S.cstat.some(x=>x.has_code)?`<div class="card">${hd("cs","Hali ya codes ("+S.cstat.filter(x=>x.consumed).length+" zimetumika / "+S.cstat.filter(x=>x.has_code).length+" zimetolewa)")}
     <button class="alt" data-act="refresh">Onyesha upya</button>
     ${S.voters.map(v=>{const m=S.members.find(x=>x.id===v.member_id);if(!m)return"";const st=S.cstat.find(x=>x.member_id===v.member_id)||{};
@@ -147,7 +149,7 @@ document.addEventListener("change",e=>{if(e.target.id==="sel"){S.sel=e.target.va
 document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-act]");if(!b)return;const a=b.dataset.act;
   if(a==="pick"){S.picks[b.dataset.p]=b.dataset.c;return;}
-  if(a==="wa"){S.codes[+b.dataset.i].sent=true;setTimeout(render,400);return;}
+  if(a==="wa"){S.codes[+b.dataset.i]["s"+b.dataset.s]=true;setTimeout(render,400);return;}
   if(a==="togglePw"){const i=$(b.dataset.t);i.type=i.type==="password"?"text":"password";b.textContent=i.type==="password"?"👁️":"🙈";return;}
   const ae=document.activeElement;if(ae&&/INPUT|SELECT|TEXTAREA/.test(ae.tagName))ae.blur();
   S.msg="";
