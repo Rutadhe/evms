@@ -28,7 +28,7 @@ const sb = supabase.createClient("https://ofrnanqjktmvgvvtnsst.supabase.co","sb_
 const POS={Chairperson:"Mwenyekiti",Secretary:"Katibu",Treasurer:"Mweka Hazina"};
 const ST={draft:"Rasimu",frozen:"Orodha imefungwa",open:"Unaendelea",closed:"Umefungwa",published:"Umetangazwa"};
 const NEXT={draft:["frozen","Funga orodha ya wagombea"],frozen:["open","Fungua uchaguzi"],open:["closed","Funga uchaguzi"],closed:["published","Tangaza matokeo"]};
-const ERR={invalid_code:"Code si sahihi.",expired_code:"Code imekwisha muda.",already_voted:"Code hii imeshatumika au umeshapiga kura.",election_not_open:"Uchaguzi haujafunguliwa au umefungwa.",invalid_ballot:"Kura haijakamilika. Chagua mgombea kwa kila nafasi.",rate_limited:"Majaribio mengi. Subiri dakika moja.",server_error:"Hitilafu ya seva. Jaribu tena."};
+const ERR={invalid_code:"Code si sahihi. Hakikisha umeiandika kama ulivyotumiwa.",expired_code:"Code hii imekwisha muda.",already_voted:"Code hii tayari imetumika kupiga kura. Haiwezi kutumika tena.",election_not_open:"Uchaguzi haujafunguliwa au umefungwa.",invalid_ballot:"Kura haijakamilika. Chagua mgombea kwa kila nafasi.",rate_limited:"Majaribio mengi. Subiri dakika moja.",server_error:"Hitilafu ya seva. Jaribu tena."};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $=id=>document.getElementById(id), val=id=>($(id)?.value||"").trim();
 let S={cstat:[],show:{},modal:null,photos:{},status:undefined,issued:{},vres:"",edit:"",page:"home",msg:"",busy:false,code:"",picks:{},positions:[],election:null,receipt:"",rows:null,
@@ -68,21 +68,21 @@ function render(){
     <button class="alt" data-act="go" data-p="adminLogin">Msimamizi (Admin)</button></div>`,
   login:()=>`<div class="card"><h2>Weka code yako ya kupigia kura</h2>
     <input id="code" autocomplete="off" autocapitalize="characters" value="${esc(S.code)}">
-    <button data-act="loadBallot">Endelea</button>${m}<button class="alt" data-act="go" data-p="home">←</button></div>`,
+    <button data-act="loadBallot" ${S.busy?"disabled":""}>${S.busy?"Inakagua code...":"Endelea"}</button>${m}<button class="alt" data-act="go" data-p="home">← Rudi nyuma</button></div>`,
   ballot:()=>`<div class="card"><h2>${esc(S.election.title)}</h2><p>Chagua mgombea mmoja kwa kila nafasi.</p></div>`+
     S.positions.map(p=>`<div class="card"><h2>${POS[p.name]||esc(p.name)}</h2>`+
       p.candidates.map(c=>`<label class="opt"><input type="radio" name="${p.id}" data-act="pick" data-p="${p.id}" data-c="${c.id}" ${S.picks[p.id]===c.id?"checked":""}>${av(S.photos[c.id],48,c.name)}<b>${esc(c.name)}</b>${c.bio?`<div>${esc(c.bio)}</div>`:""}</label>`).join("")+`</div>`).join("")+
     m+`<button data-act="submit" ${S.busy?"disabled":""}>${S.busy?"...":"Wasilisha kura"}</button>`,
   receipt:()=>`<div class="card"><h2 class="ok">✔ Kura yako imepokelewa</h2><p>Hifadhi risiti hii; haitaonyeshwa tena:</p><div class="receipt">${esc(S.receipt)}</div>
     <button class="alt" data-act="go" data-p="home">Rudi mwanzo</button></div>`,
-  results:()=>`<div class="card"><h2>Matokeo Rasmi</h2>${S.resTitle?`<p>${esc(S.resTitle)}</p>`:""}${S.rows===null?"...":S.rows.length===0?"<p>Matokeo yatatangazwa na msimamizi baada ya uchaguzi kufungwa.</p>":""}</div>${S.rows&&S.rows.length?resultsHtml(S.rows):""}<button class="alt" data-act="go" data-p="home">←</button>`,
+  results:()=>`<div class="card"><h2>Matokeo Rasmi</h2>${S.resTitle?`<p>${esc(S.resTitle)}</p>`:""}${S.rows===null?"...":S.rows.length===0?"<p>Matokeo yatatangazwa na msimamizi baada ya uchaguzi kufungwa.</p>":""}</div>${S.rows&&S.rows.length?resultsHtml(S.rows):""}<button class="alt" data-act="go" data-p="home">← Rudi nyuma</button>`,
   verify:()=>`<div class="card"><h2>Thibitisha risiti</h2><p>Weka risiti uliyopewa baada ya kupiga kura. Mfumo utakuambia kama kura yako ipo kwenye hesabu. Hauonyeshi ulichagua nani.</p>
     <input id="rc" placeholder="XXXXXX-XXXXXX-XXXXXX-XXXXXX" autocapitalize="characters"><button data-act="verify">Thibitisha</button>
     ${S.vres==="ok"?'<p class="ok">✔ Risiti ni halali: kura yako ilipokelewa na ipo kwenye hesabu.</p>':S.vres==="no"?'<p class="err">Risiti haikupatikana. Hakikisha umeandika vizuri.</p>':S.vres==="err"?'<p class="err">Hitilafu ya seva. Jaribu tena.</p>':""}
-    <button class="alt" data-act="go" data-p="home">←</button></div>`,
+    <button class="alt" data-act="go" data-p="home">← Rudi nyuma</button></div>`,
   adminLogin:()=>`<div class="card"><h2>Kuingia kwa Msimamizi</h2>
     <input id="em" type="email" placeholder="Barua pepe"><div class="pwbox"><input id="pw" type="password" placeholder="Nenosiri" autocomplete="current-password"><button type="button" class="eye" data-act="togglePw" data-t="pw" aria-label="Onyesha/ficha nenosiri">👁️</button></div>
-    <button data-act="adminLogin">Ingia</button>${m}<button class="alt" data-act="go" data-p="home">←</button></div>`,
+    <button data-act="adminLogin">Ingia</button>${m}<button class="alt" data-act="go" data-p="home">← Rudi nyuma</button></div>`,
   admin:()=>adminView(m)};
   $("app").innerHTML=P[S.page]()+modal();
 }
@@ -158,7 +158,11 @@ document.addEventListener("click",async e=>{
   else if(a==="verify"){S.vres="";const{data,error}=await sb.functions.invoke("verify-receipt",{body:{receipt:val("rc")}});S.vres=error?"err":data?.valid?"ok":"no";render();}
   else if(a==="loadBallot"){
     S.code=val("code").toUpperCase();if(S.code.length<8){S.msg=ERR.invalid_code;return render();}
-    const{data:el}=await sb.from("elections").select("id,title").eq("status","open").limit(1).maybeSingle();
+    S.busy=true;render();
+    const{data:vc,error:ve}=await sb.functions.invoke("verify-code",{body:{code:S.code}});S.busy=false;
+    if(ve||!vc){S.msg=ERR.server_error;return render();}
+    if(vc.status!=="ok"){S.msg=ERR[vc.status]||ERR.server_error;return render();}
+    const{data:el}=await sb.from("elections").select("id,title").eq("id",vc.election_id).maybeSingle();
     if(!el){S.msg="Hakuna uchaguzi unaoendelea kwa sasa.";return render();}
     S.election=el;S.picks={};
     S.positions=(await sb.from("positions").select("id,name,candidates(id,name,bio)").eq("election_id",el.id).order("sort_order")).data??[];
@@ -172,7 +176,7 @@ document.addEventListener("click",async e=>{
     const{data,error}=await sb.functions.invoke("cast-vote",{body:{code:S.code,selections}});
     S.busy=false;let key=data?.error;
     if(error&&!key){try{key=(await error.context.json()).error}catch{key="server_error"}}
-    if(key){S.msg=ERR[key]||ERR.server_error;return render();}
+    if(key){S.msg=ERR[key]||ERR.server_error;if(["invalid_code","already_voted","expired_code","election_not_open"].includes(key))S.page="login";return render();}
     S.receipt=data.receipt;S.code="";S.picks={};S.page="receipt";render();}
   else if(a==="adminLogin"){
     const{error}=await sb.auth.signInWithPassword({email:val("em"),password:$("pw").value});
