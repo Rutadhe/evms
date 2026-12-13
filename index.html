@@ -134,7 +134,7 @@ async function loadAdmin(){
   render();
 }
 const log=(a,d)=>sb.rpc("log_admin",{p_action:a,p_detail:d});
-async function adm(fn){S.msg="";const r=await fn();if(r?.error)S.msg=/duplicate key/i.test(r.error.message)?"Jina hili tayari lipo kwenye uchaguzi huu.":r.error.message;await loadAdmin();}
+async function adm(fn){S.msg="";const r=await fn();if(r?.error)setTimeout(()=>alert(r.error.message?.startsWith?.("Mwanachama")||r.error.message?.startsWith?.("Taarifa")?r.error.message:"Kosa: "+r.error.message),200);if(r?.error)S.msg=/duplicate key/i.test(r.error.message)?"Jina hili tayari lipo kwenye uchaguzi huu.":r.error.message;await loadAdmin();}
 
 document.addEventListener("change",e=>{if(e.target.id==="sel"){S.sel=e.target.value;S.codes=[];loadAdmin();}});
 document.addEventListener("click",async e=>{
