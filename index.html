@@ -46,11 +46,11 @@ const banner=()=>{const e=S.status;if(e===undefined)return"";
   return '<div class="bn g">✅ Uchaguzi umefunguliwa. Unaweza kupiga kura sasa (hadi '+fmt(e.ends_at)+').</div>';};
 async function loadStatus(){const{data}=await sb.from("elections").select("id,title,status,starts_at,ends_at").order("created_at",{ascending:false}).limit(1).maybeSingle();S.status=data||null;if(S.page==="home")render();}
 const EB='style="width:auto;padding:4px 10px;margin:0 0 0 6px"';
-const resultsHtml=rows=>["Chairperson","Secretary","Treasurer"].filter(n=>rows.some(r=>r.position_name===n)).map(n=>{
+const resultsHtml=rows=>[...new Set(rows.map(r=>r.position_name))].map(n=>{
   const rs=rows.filter(r=>r.position_name===n).map(r=>({...r,v:Number(r.votes)})).sort((x,y)=>y.v-x.v);
   const tot=rs.reduce((t,r)=>t+r.v,0),top=rs[0].v,w=rs.filter(r=>r.v===top);
   const verdict=tot===0?'<div class="bn b">Hakuna kura zilizopigwa kwa nafasi hii.</div>':w.length===1?`<div class="bn g">🏆 Mshindi: ${esc(w[0].candidate_name)} (kura ${top})</div>`:`<div class="bn y">⚖️ Sare: ${w.map(x=>esc(x.candidate_name)).join(" na ")} (kura ${top} kila mmoja). Hakuna mshindi; uchaguzi wa marudio unahitajika.</div>`;
-  return `<div class="card"><h2>${POS[n]}</h2>${verdict}${rs.map(r=>`<p>${esc(r.candidate_name)} — <b>${r.v}</b>${tot?` (${Math.round(100*r.v/tot)}%)`:""}</p>`).join("")}<small>Jumla ya kura: ${tot}</small></div>`}).join("");
+  return `<div class="card"><h2>${esc(POS[n]||n)}</h2>${verdict}${rs.map(r=>`<p>${esc(r.candidate_name)} — <b>${r.v}</b>${tot?` (${Math.round(100*r.v/tot)}%)`:""}</p>`).join("")}<small>Jumla ya kura: ${tot}</small></div>`}).join("");
 function render(){
   const m=S.msg?`<p class="err">${esc(S.msg)}</p>`:"";
   const P={
@@ -99,13 +99,15 @@ function adminView(m){
     ${["draft","frozen"].includes(cur.status)?(S.edit==="e:"+cur.id?`<input id="ee_title" value="${esc(cur.title)}">Kuanza <input id="ee_start" type="datetime-local" value="${loc(cur.starts_at)}"> Kuisha <input id="ee_end" type="datetime-local" value="${loc(cur.ends_at)}"><button data-act="saveElection">Hifadhi</button><button class="alt" data-act="cancel">Ghairi</button>`:`<button class="alt" data-act="edit" data-k="e:${cur.id}">Hariri jina na muda</button>`):""}
     ${NEXT[cur.status]?`<button data-act="setStatus">${NEXT[cur.status][1]}</button>`:""}
     ${cur.status!=="open"?`<button class="del" data-act="delElection">Futa uchaguzi huu</button>`:""}</div>
+  ${S.apos.length||cur.status==="draft"?`<div class="card"><h2>Nafasi za uchaguzi</h2>${S.apos.map(p=>S.edit==="p:"+p.id?`<input id="ep_name" value="${esc(POS[p.name]||p.name)}"><button data-act="savePos" data-id="${p.id}">Hifadhi</button><button class="alt" data-act="cancel">Ghairi</button>`:`<p>• ${esc(POS[p.name]||p.name)} <small>(wagombea: ${p.candidates.length})</small>${cur.status==="draft"?` <button class="alt" data-act="edit" data-k="p:${p.id}" ${EB}>Hariri</button><button class="del" data-act="delPos" data-id="${p.id}" ${EB}>Futa</button>`:""}</p>`).join("")}
+    ${cur.status==="draft"?`<input id="np_name" placeholder="Jina la nafasi mpya (mf. Mwenyekiti wa Kamati)"><button data-act="addPos">Ongeza nafasi</button><small>Kufuta nafasi pia kunafuta wagombea wake.</small>`:`<small>Nafasi zimefungwa kwa sababu uchaguzi umetoka kwenye Rasimu.</small>`}</div>`:""}
   ${cur.status==="draft"?`<div class="card"><h2>Ongeza mgombea</h2>
-    <select id="c_pos"><option value="">Chagua nafasi</option>${S.apos.map(p=>`<option value="${p.id}">${POS[p.name]}</option>`).join("")}</select>
+    <select id="c_pos"><option value="">Chagua nafasi</option>${S.apos.map(p=>`<option value="${p.id}">${esc(POS[p.name]||p.name)}</option>`).join("")}</select>
     ${S.voters.length?`<select id="c_mem"><option value="">Chagua mwanachama</option>${pool.map(x=>`<option value="${x.id}">${esc(x.full_name)}</option>`).join("")}</select>`:`<p class="err">Andikisha wanachama kwanza (kitufe cha "Andikisha wanachama wote hai" hapa chini).</p>`}
     <small>Mwanachama aliyechaguliwa kwenye nafasi moja haonekani tena kwenye nafasi nyingine.</small>
     <input id="c_bio" placeholder="Maelezo mafupi (si lazima)">
     <button data-act="addCand">Ongeza</button></div>`:""}
-  <div class="card"><h2>Wagombea</h2>${S.apos.map(p=>`<div><b>${POS[p.name]}</b>${p.candidates.map(c=>S.edit==="c:"+c.id?`<input id="ec_name" value="${esc(c.name)}"><input id="ec_bio" value="${esc(c.bio)}"><button data-act="saveCand" data-id="${c.id}">Hifadhi</button><button class="alt" data-act="cancel">Ghairi</button>`:`<p>• ${esc(c.name)}${c.bio?` — <small>${esc(c.bio)}</small>`:""}${cur.status==="draft"?` <button class="alt" data-act="edit" data-k="c:${c.id}" ${EB}>Hariri</button><button class="del" data-act="delCand" data-id="${c.id}" ${EB}>Futa</button>`:""}</p>`).join("")}</div>`).join("")}</div>
+  <div class="card"><h2>Wagombea</h2>${S.apos.map(p=>`<div><b>${esc(POS[p.name]||p.name)}</b>${p.candidates.map(c=>S.edit==="c:"+c.id?`<input id="ec_name" value="${esc(c.name)}"><input id="ec_bio" value="${esc(c.bio)}"><button data-act="saveCand" data-id="${c.id}">Hifadhi</button><button class="alt" data-act="cancel">Ghairi</button>`:`<p>• ${esc(c.name)}${c.bio?` — <small>${esc(c.bio)}</small>`:""}${cur.status==="draft"?` <button class="alt" data-act="edit" data-k="c:${c.id}" ${EB}>Hariri</button><button class="del" data-act="delCand" data-id="${c.id}" ${EB}>Futa</button>`:""}</p>`).join("")}</div>`).join("")}</div>
   <div class="card"><h2>Wapiga kura na Takwimu</h2><p>Walioandikishwa: ${nv} · Waliopiga kura: ${voted}${nv?` (${Math.round(100*voted/nv)}%)`:""}</p>
     ${["draft","frozen"].includes(cur.status)?`<button class="alt" data-act="enroll">Andikisha wanachama wote hai</button>`:""}
     ${["frozen","open"].includes(cur.status)?`<button data-act="issue">Toa codes za kupigia kura</button>`:""}
@@ -119,13 +121,13 @@ async function loadAdmin(){
   S.logs=(await sb.from("audit_logs").select("*").order("id",{ascending:false}).limit(30)).data??[];
   if(!S.sel&&S.elections[0])S.sel=S.elections[0].id;
   if(S.sel){
-    S.apos=(await sb.from("positions").select("id,name,candidates(id,name,bio,member_id)").eq("election_id",S.sel)).data??[];
+    S.apos=(await sb.from("positions").select("id,name,candidates(id,name,bio,member_id)").eq("election_id",S.sel).order("sort_order")).data??[];
     S.voters=(await sb.from("election_voters").select("member_id,has_voted").eq("election_id",S.sel)).data??[];
   } else {S.apos=[];S.voters=[];}
   render();
 }
 const log=(a,d)=>sb.rpc("log_admin",{p_action:a,p_detail:d});
-async function adm(fn){S.msg="";const r=await fn();if(r?.error)S.msg=r.error.message;await loadAdmin();}
+async function adm(fn){S.msg="";const r=await fn();if(r?.error)S.msg=/duplicate key/i.test(r.error.message)?"Jina hili tayari lipo kwenye uchaguzi huu.":r.error.message;await loadAdmin();}
 
 document.addEventListener("change",e=>{if(e.target.id==="sel"){S.sel=e.target.value;S.codes=[];loadAdmin();}});
 document.addEventListener("click",async e=>{
@@ -144,7 +146,7 @@ document.addEventListener("click",async e=>{
     const{data:el}=await sb.from("elections").select("id,title").eq("status","open").limit(1).maybeSingle();
     if(!el){S.msg="Hakuna uchaguzi unaoendelea kwa sasa.";return render();}
     S.election=el;S.picks={};
-    S.positions=(await sb.from("positions").select("id,name,candidates(id,name,bio)").eq("election_id",el.id)).data??[];
+    S.positions=(await sb.from("positions").select("id,name,candidates(id,name,bio)").eq("election_id",el.id).order("sort_order")).data??[];
     S.page="ballot";render();}
   else if(a==="submit"){
     if(S.positions.some(p=>!S.picks[p.id])){S.msg="Chagua mgombea kwa kila nafasi.";return render();}
@@ -181,6 +183,10 @@ document.addEventListener("click",async e=>{
     adm(()=>sb.rpc("admin_set_status",{p_election:cur.id,p_status:NEXT[cur.status][0]}));}
   else if(a==="addCand"){const p=val("c_pos"),mid=val("c_mem"),mm=S.members.find(x=>x.id===mid);if(!p||!mm){S.msg="Chagua nafasi na mwanachama.";return render();}
     adm(async()=>{const r=await sb.from("candidates").insert({position_id:p,member_id:mid,name:mm.full_name,bio:val("c_bio")});if(!r.error)await log("add_candidate",{name:mm.full_name});return r;});}
+  else if(a==="addPos"){const n=val("np_name");if(!n)return;adm(async()=>{const r=await sb.from("positions").insert({election_id:S.sel,name:n});if(!r.error)await log("add_position",{name:n});return r;});}
+  else if(a==="savePos"){const n=val("ep_name");if(!n){S.msg="Jina la nafasi haliwezi kuwa tupu.";return render();}
+    adm(async()=>{const r=await sb.from("positions").update({name:n}).eq("id",b.dataset.id);if(!r.error){S.edit="";await log("edit_position",{id:b.dataset.id});}return r;});}
+  else if(a==="delPos"){if(!confirm("Futa nafasi hii pamoja na wagombea wake wote?"))return;adm(async()=>{const r=await sb.from("positions").delete().eq("id",b.dataset.id);if(!r.error)await log("delete_position",{id:b.dataset.id});return r;});}
   else if(a==="delMember"){if(!confirm("Futa mwanachama huyu kabisa?"))return;adm(()=>sb.rpc("admin_delete_member",{p_member:b.dataset.id}));}
   else if(a==="delCand"){if(!confirm("Futa mgombea huyu?"))return;adm(async()=>{const r=await sb.from("candidates").delete().eq("id",b.dataset.id);if(!r.error)await log("delete_candidate",{id:b.dataset.id});return r;});}
   else if(a==="delElection"){if(prompt("Andika FUTA kuthibitisha kufuta uchaguzi huu pamoja na kura zake zote. Haiwezi kurudishwa.")!=="FUTA")return;
